@@ -1,6 +1,7 @@
 package com.archiveplayer.tv.data.local
 
 import androidx.room.Dao
+import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -15,6 +16,9 @@ interface MediaItemDao {
 
     @Update
     suspend fun updateMediaItem(item: MediaItemEntity)
+
+    @Delete
+    suspend fun deleteMediaItem(item: MediaItemEntity)
 
     @Query("SELECT * FROM media_items ORDER BY categoryName ASC")
     fun getAllMediaItems(): Flow<List<MediaItemEntity>>

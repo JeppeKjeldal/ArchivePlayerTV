@@ -2,6 +2,7 @@ package com.archiveplayer.tv.features.library
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
 import com.archiveplayer.tv.ArchivePlayerApplication
 import com.archiveplayer.tv.data.local.EpisodeParser
 import com.archiveplayer.tv.data.local.LibrarySection
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 class LibraryViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -61,6 +63,26 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         _isSearching.value = !_isSearching.value
         if (!_isSearching.value) {
             _searchQuery.value = ""
+        }
+    }
+
+    fun deleteMediaItem(item: MediaItemEntity) {
+        viewModelScope.launch {
+            app.mediaRepository.deleteMediaItem(item)
+        }
+    }
+
+    fun updateMediaItem(item: MediaItemEntity, newTitle: String, newCategory: String) {
+        val trimmedTitle = newTitle.trim()
+        val trimmedCategory = newCategory.trim().ifBlank { "Uncategorized" }
+        if (trimmedTitle.isBlank()) return
+
+        viewModelScope.launch {
+            val updated = item.copy(
+                title = trimmedTitle,
+                categoryName = trimmedCategory
+            )
+            app.mediaRepository.updateMediaItem(updated)
         }
     }
 

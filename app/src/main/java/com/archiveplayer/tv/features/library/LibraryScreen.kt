@@ -1,5 +1,7 @@
 package com.archiveplayer.tv.features.library
 
+import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -39,6 +41,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private enum class ItemModalState {
+    MENU,
+    EDIT,
+    CONFIRM_DELETE
+}
+
 @Composable
 fun LibraryScreen(
     libraryViewModel: LibraryViewModel = viewModel(),
@@ -54,6 +62,26 @@ fun LibraryScreen(
     val isSearching by libraryViewModel.isSearching.collectAsState()
 
     var contextMenuItem by remember { mutableStateOf<MediaItemEntity?>(null) }
+    var modalState by remember { mutableStateOf(ItemModalState.MENU) }
+    var overlayOpenedAtMs by remember { mutableLongStateOf(0L) }
+
+    val openContextMenu: (MediaItemEntity) -> Unit = { item ->
+        contextMenuItem = item
+        modalState = ItemModalState.MENU
+        overlayOpenedAtMs = SystemClock.elapsedRealtime()
+    }
+
+    val closeOverlays = {
+        contextMenuItem = null
+        modalState = ItemModalState.MENU
+    }
+
+    BackHandler(enabled = contextMenuItem != null) {
+        when (modalState) {
+            ItemModalState.MENU -> closeOverlays()
+            ItemModalState.EDIT, ItemModalState.CONFIRM_DELETE -> modalState = ItemModalState.MENU
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -170,7 +198,7 @@ fun LibraryScreen(
                             RecentlyWatchedSection(
                                 items = recentlyWatched,
                                 onItemClicked = onItemClicked,
-                                onItemLongClicked = { contextMenuItem = it }
+                                onItemLongClicked = openContextMenu
                             )
                         }
                     }
@@ -182,7 +210,7 @@ fun LibraryScreen(
                         CategorySection(
                             section = section,
                             onItemClicked = onItemClicked,
-                            onItemLongClicked = { contextMenuItem = it }
+                            onItemLongClicked = openContextMenu
                         )
                     }
                 }
@@ -190,45 +218,239 @@ fun LibraryScreen(
         }
 
         contextMenuItem?.let { item ->
-            LongPressTestOverlay(
-                item = item,
-                onDismiss = { contextMenuItem = null }
-            )
+            when (modalState) {
+                ItemModalState.MENU -> ItemContextMenuOverlay(
+                    item = item,
+                    openedAtMs = overlayOpenedAtMs,
+                    onEdit = { modalState = ItemModalState.EDIT },
+                    onDelete = { modalState = ItemModalState.CONFIRM_DELETE },
+                    onDismiss = closeOverlays
+                )
+
+                ItemModalState.EDIT -> EditMediaItemOverlay(
+                    item = item,
+                    onSave = { newTitle, newCategory ->
+                        libraryViewModel.updateMediaItem(item, newTitle, newCategory)
+                        closeOverlays()
+                    },
+                    onCancel = { modalState = ItemModalState.MENU }
+                )
+
+                ItemModalState.CONFIRM_DELETE -> ConfirmDeleteOverlay(
+                    item = item,
+                    onConfirmDelete = {
+                        libraryViewModel.deleteMediaItem(item)
+                        closeOverlays()
+                    },
+                    onCancel = { modalState = ItemModalState.MENU }
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun LongPressTestOverlay(
+private fun ItemContextMenuOverlay(
     item: MediaItemEntity,
+    openedAtMs: Long,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val closeFocusRequester = remember { FocusRequester() }
-
-    LaunchedEffect(item.id) {
-        closeFocusRequester.requestFocus()
+    val editFocusRequester = remember { FocusRequester() }
+    var ignoreSelectUntilMs by remember(item.id, openedAtMs) {
+        mutableLongStateOf(openedAtMs + 450L)
     }
+
+    LaunchedEffect(item.id, openedAtMs) {
+        delay(80L)
+        editFocusRequester.requestFocus()
+    }
+
+    fun canAcceptSelect(): Boolean = SystemClock.elapsedRealtime() >= ignoreSelectUntilMs
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.78f))
+            .clickable(enabled = false, onClick = {})
+            .onPreviewKeyEvent { event ->
+                val isSelect = event.key == Key.DirectionCenter || event.key == Key.Enter
+                if (isSelect && !canAcceptSelect()) {
+                    true
+                } else {
+                    false
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(min = 380.dp, max = 560.dp)
+                .background(Color(0xFF1F2937))
+                .padding(32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.headlineSmall,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "Kategori: ${item.categoryName}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color(0xFF9CA3AF)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(
+                onClick = { if (canAcceptSelect()) onEdit() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(editFocusRequester)
+            ) {
+                Text("Edit")
+            }
+            Button(
+                onClick = { if (canAcceptSelect()) onDelete() },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Delete")
+            }
+            Button(
+                onClick = { if (canAcceptSelect()) onDismiss() },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Luk")
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditMediaItemOverlay(
+    item: MediaItemEntity,
+    onSave: (String, String) -> Unit,
+    onCancel: () -> Unit
+) {
+    var title by remember(item.id) { mutableStateOf(item.title) }
+    var category by remember(item.id) { mutableStateOf(item.categoryName) }
+    val titleFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(item.id) {
+        titleFocusRequester.requestFocus()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.82f))
             .clickable(enabled = false, onClick = {}),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
-                .widthIn(min = 360.dp, max = 560.dp)
+                .widthIn(min = 420.dp, max = 600.dp)
                 .background(Color(0xFF1F2937))
                 .padding(32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
-                text = "Hold-nede virker!",
-                style = MaterialTheme.typography.headlineMedium,
+                text = "Rediger item",
+                style = MaterialTheme.typography.headlineSmall,
                 color = Color.White
             )
-            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                text = "Titel",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color(0xFF9CA3AF)
+            )
+            BasicTextField(
+                value = title,
+                onValueChange = { title = it },
+                singleLine = true,
+                textStyle = TextStyle(color = Color.White, fontSize = 18.sp),
+                cursorBrush = SolidColor(Color(0xFFE50914)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF111827))
+                    .padding(14.dp)
+                    .focusRequester(titleFocusRequester)
+            )
+
+            Text(
+                text = "Kategori",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color(0xFF9CA3AF)
+            )
+            BasicTextField(
+                value = category,
+                onValueChange = { category = it },
+                singleLine = true,
+                textStyle = TextStyle(color = Color.White, fontSize = 18.sp),
+                cursorBrush = SolidColor(Color(0xFFE50914)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF111827))
+                    .padding(14.dp)
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Button(
+                    onClick = { onSave(title, category) },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Gem")
+                }
+                Button(
+                    onClick = onCancel,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Annuller")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConfirmDeleteOverlay(
+    item: MediaItemEntity,
+    onConfirmDelete: () -> Unit,
+    onCancel: () -> Unit
+) {
+    val cancelFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(item.id) {
+        cancelFocusRequester.requestFocus()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.82f))
+            .clickable(enabled = false, onClick = {}),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(min = 380.dp, max = 560.dp)
+                .background(Color(0xFF1F2937))
+                .padding(32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(
+                text = "Slet fra bibliotek?",
+                style = MaterialTheme.typography.headlineSmall,
+                color = Color.White
+            )
             Text(
                 text = item.title,
                 style = MaterialTheme.typography.bodyLarge,
@@ -236,12 +458,24 @@ private fun LongPressTestOverlay(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(28.dp))
-            Button(
-                onClick = onDismiss,
-                modifier = Modifier.focusRequester(closeFocusRequester)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Luk")
+                Button(
+                    onClick = onConfirmDelete,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Slet")
+                }
+                Button(
+                    onClick = onCancel,
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(cancelFocusRequester)
+                ) {
+                    Text("Annuller")
+                }
             }
         }
     }
@@ -327,29 +561,17 @@ private fun RecentlyWatchedCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
-    val longPressModifier = Modifier.remoteLongPress(onLongClick = onLongClick)
-    var consumedLongPress by remember { mutableStateOf(false) }
+    val controller = rememberRemoteLongPressController(onLongClick = onLongClick)
 
     Card(
         onClick = {
-            if (consumedLongPress) {
-                consumedLongPress = false
-            } else {
+            if (!controller.consumeIfTriggered()) {
                 onClick()
             }
         },
         modifier = Modifier
             .width(160.dp)
-            .then(longPressModifier)
-            .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyUp &&
-                    (event.key == Key.DirectionCenter || event.key == Key.Enter) &&
-                    event.nativeKeyEvent.isLongPress
-                ) {
-                    consumedLongPress = true
-                }
-                false
-            }
+            .remoteLongPress(controller)
     ) {
         Column {
             Box(
@@ -463,51 +685,17 @@ private fun MediaCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
-    val scope = rememberCoroutineScope()
-    var longPressJob by remember { mutableStateOf<Job?>(null) }
-    var triggeredLongPress by remember { mutableStateOf(false) }
+    val controller = rememberRemoteLongPressController(onLongClick = onLongClick)
 
     Card(
         onClick = {
-            if (triggeredLongPress) {
-                triggeredLongPress = false
-            } else {
+            if (!controller.consumeIfTriggered()) {
                 onClick()
             }
         },
         modifier = Modifier
             .width(160.dp)
-            .onPreviewKeyEvent { event ->
-                val isSelect = event.key == Key.DirectionCenter || event.key == Key.Enter
-                if (!isSelect) return@onPreviewKeyEvent false
-
-                when (event.type) {
-                    KeyEventType.KeyDown -> {
-                        if (event.nativeKeyEvent.repeatCount == 0 && longPressJob == null) {
-                            triggeredLongPress = false
-                            longPressJob = scope.launch {
-                                delay(550L)
-                                triggeredLongPress = true
-                                onLongClick()
-                            }
-                        }
-                        false
-                    }
-                    KeyEventType.KeyUp -> {
-                        longPressJob?.cancel()
-                        longPressJob = null
-                        val wasTriggered = triggeredLongPress
-                        if (wasTriggered) {
-                            scope.launch {
-                                delay(60L)
-                                triggeredLongPress = false
-                            }
-                        }
-                        wasTriggered
-                    }
-                    else -> false
-                }
-            }
+            .remoteLongPress(controller)
     ) {
         Column {
             Box(
@@ -558,11 +746,53 @@ private fun MediaCard(
     }
 }
 
+@Stable
+private class RemoteLongPressController(
+    private val onLongClick: () -> Unit
+) {
+    var job: Job? = null
+    var triggered = false
+    var suppressUntilMs = 0L
+
+    fun consumeIfTriggered(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (triggered || now < suppressUntilMs) {
+            triggered = false
+            return true
+        }
+        return false
+    }
+
+    fun trigger() {
+        triggered = true
+        suppressUntilMs = SystemClock.elapsedRealtime() + 500L
+        onLongClick()
+    }
+}
+
 @Composable
-private fun Modifier.remoteLongPress(onLongClick: () -> Unit): Modifier {
+private fun rememberRemoteLongPressController(
+    onLongClick: () -> Unit
+): RemoteLongPressController {
+    val controller = remember { RemoteLongPressController(onLongClick) }
     val scope = rememberCoroutineScope()
-    var longPressJob by remember { mutableStateOf<Job?>(null) }
-    var triggeredLongPress by remember { mutableStateOf(false) }
+
+    DisposableEffect(controller) {
+        onDispose { controller.job?.cancel() }
+    }
+
+    LaunchedEffect(onLongClick) {
+        controller.job?.cancel()
+    }
+
+    return controller
+}
+
+@Composable
+private fun Modifier.remoteLongPress(
+    controller: RemoteLongPressController
+): Modifier {
+    val scope = rememberCoroutineScope()
 
     return this.onPreviewKeyEvent { event ->
         val isSelect = event.key == Key.DirectionCenter || event.key == Key.Enter
@@ -570,28 +800,37 @@ private fun Modifier.remoteLongPress(onLongClick: () -> Unit): Modifier {
 
         when (event.type) {
             KeyEventType.KeyDown -> {
-                if (event.nativeKeyEvent.repeatCount == 0 && longPressJob == null) {
-                    triggeredLongPress = false
-                    longPressJob = scope.launch {
+                if (controller.triggered || SystemClock.elapsedRealtime() < controller.suppressUntilMs) {
+                    return@onPreviewKeyEvent true
+                }
+                if (event.nativeKeyEvent.repeatCount == 0 && controller.job == null) {
+                    controller.job = scope.launch {
                         delay(550L)
-                        triggeredLongPress = true
-                        onLongClick()
+                        controller.job = null
+                        controller.trigger()
                     }
                 }
                 false
             }
+
             KeyEventType.KeyUp -> {
-                longPressJob?.cancel()
-                longPressJob = null
-                val wasTriggered = triggeredLongPress
-                if (wasTriggered) {
+                val hadPendingJob = controller.job != null
+                controller.job?.cancel()
+                controller.job = null
+
+                if (controller.triggered || SystemClock.elapsedRealtime() < controller.suppressUntilMs) {
                     scope.launch {
-                        delay(60L)
-                        triggeredLongPress = false
+                        delay(120L)
+                        controller.triggered = false
                     }
+                    true
+                } else if (!hadPendingJob) {
+                    false
+                } else {
+                    false
                 }
-                wasTriggered
             }
+
             else -> false
         }
     }

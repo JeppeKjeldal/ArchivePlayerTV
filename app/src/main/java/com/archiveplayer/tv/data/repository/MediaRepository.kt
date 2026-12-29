@@ -22,6 +22,14 @@ class MediaRepository(
         mediaItemDao.insertMediaItem(item)
     }
 
+    suspend fun updateMediaItem(item: MediaItemEntity) {
+        mediaItemDao.updateMediaItem(item)
+    }
+
+    suspend fun deleteMediaItem(item: MediaItemEntity) {
+        mediaItemDao.deleteMediaItem(item)
+    }
+
     suspend fun getMediaItemByIdentifier(identifier: String): MediaItemEntity? {
         return mediaItemDao.getMediaItemByIdentifier(identifier)
     }
