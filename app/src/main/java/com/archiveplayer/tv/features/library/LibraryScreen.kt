@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.Button
+import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Card
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -223,8 +224,7 @@ fun LibraryScreen(
                     item = item,
                     openedAtMs = overlayOpenedAtMs,
                     onEdit = { modalState = ItemModalState.EDIT },
-                    onDelete = { modalState = ItemModalState.CONFIRM_DELETE },
-                    onDismiss = closeOverlays
+                    onDelete = { modalState = ItemModalState.CONFIRM_DELETE }
                 )
 
                 ItemModalState.EDIT -> EditMediaItemOverlay(
@@ -254,11 +254,10 @@ private fun ItemContextMenuOverlay(
     item: MediaItemEntity,
     openedAtMs: Long,
     onEdit: () -> Unit,
-    onDelete: () -> Unit,
-    onDismiss: () -> Unit
+    onDelete: () -> Unit
 ) {
     val editFocusRequester = remember { FocusRequester() }
-    var ignoreSelectUntilMs by remember(item.id, openedAtMs) {
+    val ignoreSelectUntilMs by remember(item.id, openedAtMs) {
         mutableLongStateOf(openedAtMs + 450L)
     }
 
@@ -286,11 +285,11 @@ private fun ItemContextMenuOverlay(
     ) {
         Column(
             modifier = Modifier
-                .widthIn(min = 380.dp, max = 560.dp)
+                .widthIn(min = 420.dp, max = 580.dp)
                 .background(Color(0xFF1F2937))
                 .padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
                 text = item.title,
@@ -300,30 +299,35 @@ private fun ItemContextMenuOverlay(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "Kategori: ${item.categoryName}",
+                text = "Category: ${item.categoryName}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color(0xFF9CA3AF)
             )
             Spacer(modifier = Modifier.height(8.dp))
-            Button(
-                onClick = { if (canAcceptSelect()) onEdit() },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(editFocusRequester)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Text("Edit")
-            }
-            Button(
-                onClick = { if (canAcceptSelect()) onDelete() },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Delete")
-            }
-            Button(
-                onClick = { if (canAcceptSelect()) onDismiss() },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Luk")
+                Button(
+                    onClick = { if (canAcceptSelect()) onEdit() },
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(editFocusRequester)
+                ) {
+                    Text("Edit")
+                }
+                Button(
+                    onClick = { if (canAcceptSelect()) onDelete() },
+                    colors = ButtonDefaults.colors(
+                        containerColor = Color(0xFFB91C1C),
+                        contentColor = Color.White,
+                        focusedContainerColor = Color(0xFFDC2626),
+                        focusedContentColor = Color.White
+                    ),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Delete")
+                }
             }
         }
     }
@@ -358,13 +362,13 @@ private fun EditMediaItemOverlay(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
-                text = "Rediger item",
+                text = "Edit item",
                 style = MaterialTheme.typography.headlineSmall,
                 color = Color.White
             )
 
             Text(
-                text = "Titel",
+                text = "Title",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color(0xFF9CA3AF)
             )
@@ -382,7 +386,7 @@ private fun EditMediaItemOverlay(
             )
 
             Text(
-                text = "Kategori",
+                text = "Category",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color(0xFF9CA3AF)
             )
@@ -406,13 +410,13 @@ private fun EditMediaItemOverlay(
                     onClick = { onSave(title, category) },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Gem")
+                    Text("Save")
                 }
                 Button(
                     onClick = onCancel,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Annuller")
+                    Text("Cancel")
                 }
             }
         }
@@ -447,7 +451,7 @@ private fun ConfirmDeleteOverlay(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
-                text = "Slet fra bibliotek?",
+                text = "Delete from library?",
                 style = MaterialTheme.typography.headlineSmall,
                 color = Color.White
             )
@@ -464,9 +468,15 @@ private fun ConfirmDeleteOverlay(
             ) {
                 Button(
                     onClick = onConfirmDelete,
+                    colors = ButtonDefaults.colors(
+                        containerColor = Color(0xFFB91C1C),
+                        contentColor = Color.White,
+                        focusedContainerColor = Color(0xFFDC2626),
+                        focusedContentColor = Color.White
+                    ),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Slet")
+                    Text("Delete")
                 }
                 Button(
                     onClick = onCancel,
@@ -474,7 +484,7 @@ private fun ConfirmDeleteOverlay(
                         .weight(1f)
                         .focusRequester(cancelFocusRequester)
                 ) {
-                    Text("Annuller")
+                    Text("Cancel")
                 }
             }
         }
