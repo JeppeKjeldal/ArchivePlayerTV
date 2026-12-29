@@ -41,6 +41,7 @@ import com.archiveplayer.tv.data.local.RecentlyWatchedItem
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 
 private enum class ItemModalState {
     MENU,
@@ -262,7 +263,7 @@ private fun ItemContextMenuOverlay(
     }
 
     LaunchedEffect(item.id, openedAtMs) {
-        delay(80L)
+        delay(80L.milliseconds)
         editFocusRequester.requestFocus()
     }
 
@@ -275,11 +276,7 @@ private fun ItemContextMenuOverlay(
             .clickable(enabled = false, onClick = {})
             .onPreviewKeyEvent { event ->
                 val isSelect = event.key == Key.DirectionCenter || event.key == Key.Enter
-                if (isSelect && !canAcceptSelect()) {
-                    true
-                } else {
-                    false
-                }
+                isSelect && !canAcceptSelect()
             },
         contentAlignment = Alignment.Center
     ) {
@@ -785,7 +782,6 @@ private fun rememberRemoteLongPressController(
     onLongClick: () -> Unit
 ): RemoteLongPressController {
     val controller = remember { RemoteLongPressController(onLongClick) }
-    val scope = rememberCoroutineScope()
 
     DisposableEffect(controller) {
         onDispose { controller.job?.cancel() }
@@ -815,7 +811,7 @@ private fun Modifier.remoteLongPress(
                 }
                 if (event.nativeKeyEvent.repeatCount == 0 && controller.job == null) {
                     controller.job = scope.launch {
-                        delay(550L)
+                        delay(550L.milliseconds)
                         controller.job = null
                         controller.trigger()
                     }
@@ -830,7 +826,7 @@ private fun Modifier.remoteLongPress(
 
                 if (controller.triggered || SystemClock.elapsedRealtime() < controller.suppressUntilMs) {
                     scope.launch {
-                        delay(120L)
+                        delay(120L.milliseconds)
                         controller.triggered = false
                     }
                     true
